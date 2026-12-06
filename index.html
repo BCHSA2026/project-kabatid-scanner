@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project KABATID - Attendance Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #f4f7f4;
+      color: #183b2a;
+    }
+
+    h2 { text-align: center; }
+
+    .panel {
+      background: white;
+      padding: 18px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px #0001;
+    }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin: 8px 0;
+      font-size: 16px;
+      border-radius: 8px;
+    }
+
+    input { border: 1px solid #bbb; }
+
+    button {
+      border: none;
+      background: #247443;
+      color: white;
+      font-weight: bold;
+    }
+
+    button:disabled {
+      background: #999;
+    }
+
+    #reader {
+      margin-top: 15px;
+      width: 100%;
+    }
+
+    #result {
+      margin-top: 15px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #eef3ee;
+      overflow-wrap: anywhere;
+    }
+
+    .small {
+      font-size: 12px;
+      color: #555;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+  <h2>PROJECT KABATID</h2>
+  <p class="small">BCHSA QR Attendance Scanner</p>
+
+  <div class="panel">
+    <label for="pin"><b>Scanner PIN</b></label>
+    <input id="pin" type="password" inputmode="numeric"
+           placeholder="Enter scanner PIN">
+
+    <button id="startBtn" onclick="startScanner()">
+      START QR SCANNER
+    </button>
+
+    <div id="reader"></div>
+    <div id="result">Enter your PIN and start scanning.</div>
+  </div>
+
+<script>
+  // Replace this with your deployed Apps Script URL ending in /exec
+  const SCRIPT_URL =
+    "https://script.google.com/a/macros/deped.gov.ph/s/AKfycbzi0bFlIqSEWGTaN-X6OewtWLtImtYaW5r1mmZn_ho74kDxokYes9bqXbr18x8YJyISVA/exec";
+
+  let scanner = null;
+  let busy = false;
+
+  function showResult(message) {
+    document.getElementById("result").textContent = message;
+  }
+
+  function startScanner() {
+    const pin = document.getElementById("pin").value.trim();
+
+    if (!pin) {
+      showResult("Please enter the scanner PIN.");
+      return;
+    }
+
+    if (!SCRIPT_URL.startsWith("https://script.google.com/")) {
+      showResult("Please add your Apps Script /exec URL in the code.");
+      return;
+    }
+
+    document.getElementById("startBtn").disabled = true;
+    showResult("Starting camera...");
+
+    scanner = new Html5Qrcode("reader");
+
+    scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 250 } },
+      onScanSuccess,
+      () => {}
+    ).then(() => {
+      showResult("Camera started. Scan a student QR code.");
+    }).catch(error => {
+      document.getElementById("startBtn").disabled = false;
+      showResult("Camera error: " + error);
+    });
+  }
+
+  function onScanSuccess(decodedText) {
+    if (busy) return;
+    busy = true;
+
+    const studentId = String(decodedText).trim();
+    const pin = document.getElementById("pin").value.trim();
+
+    showResult("Processing student: " + studentId);
+
+    sendScan(studentId, pin);
+  }
+
+  function sendScan(studentId, pin) {
+    const callbackName = "kabCallback";
+
+    window[callbackName] = function(result) {
+      delete window[callbackName];
+
+      if (result && result.success) {
+        showResult(
+          "Attendance recorded!\n" +
+          "Student: " + result.student + "\n" +
+          "Status: " + result.status + "\n" +
+          "Time: " + result.time + "\n" +
+          result.sms
+        );
+      } else {
+        showResult(
+          "Scan not completed: " +
+          (result && result.message ? result.message : "Unknown error")
+        );
+      }
+
+      setTimeout(() => { busy = false; }, 2500);
+    };
+
+    const params = new URLSearchParams({
+      action: "scan",
+      studentId: studentId,
+      pin: pin,
+      callback: callbackName
+    });
+
+    const script = document.createElement("script");
+    script.src = SCRIPT_URL + "?" + params.toString();
+    script.onerror = function() {
+      delete window[callbackName];
+      showResult("Could not connect to attendance server.");
+      busy = false;
+    };
+
+    document.body.appendChild(script);
+  }
+</script>
+</body>
+</html>
